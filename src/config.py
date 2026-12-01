@@ -57,3 +57,27 @@ TETROMINO_SHAPES: dict[TetrominoType, ShapeMatrix] = {
         (0, 1, 1),
     )
 }
+
+class GameState(Enum):
+    MENU = "menu"
+    PLAYING = "playing"
+    PAUSED = "paused"
+    GAME_OVER = "game_over"
+
+LINE_CLEAR_POINTS: dict[int, int] = {
+    1: 100,
+    2: 300,
+    3: 500,
+    4: 800,
+}
+
+# Сколько сгоревших линий нужно для перехода на следующий уровень
+LINES_PER_LEVEL: int = 10
+
+# Скорость падения в миллисекундах (чем меньше интервал, тем быстрее падает фигура)
+BASE_FALL_INTERVAL_MS: int = 800
+FALL_INTERVAL_STEP_MS: int = 70
+MIN_FALL_INTERVAL_MS: int = 100
+
+# Бонусные очки за каждую пройденную клетку при мгновенном сбросе
+HARD_DROP_POINTS_PER_CELL: int = 2
