@@ -67,16 +67,7 @@ class GameEngine:
                 f"Cannot start game from state: {self._state.value}"
             )
 
-        self._score = 0
-        self._lines_cleared = 0
-        self._level = 1
-        self._current_piece = self._create_random_piece()
-        self._next_piece = self._create_random_piece()
-
-        if self._board.can_place(self._current_piece.get_cells()):
-            self._state = GameState.PLAYING
-        else:
-            self._state = GameState.GAME_OVER
+        self._start_session()
 
     def pause(self) -> None:
         if self._state != GameState.PLAYING:
@@ -101,6 +92,21 @@ class GameEngine:
             )
 
         self._board = Board(width=self._board.width, height=self._board.height)
+        self._start_session()
+
+    def return_to_menu(self) -> None:
+        if self._state == GameState.MENU:
+            return
+
+        self._board = Board(width=self._board.width, height=self._board.height)
+        self._current_piece = None
+        self._next_piece = None
+        self._score = 0
+        self._lines_cleared = 0
+        self._level = 1
+        self._state = GameState.MENU
+
+    def _start_session(self) -> None:
         self._score = 0
         self._lines_cleared = 0
         self._level = 1
