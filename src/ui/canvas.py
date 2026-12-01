@@ -1,3 +1,5 @@
+from pathlib import Path
+
 import pygame
 
 from src.config import (
@@ -7,6 +9,10 @@ from src.config import (
     THEMES,
     TRANSLATIONS,
     TetrominoType,
+)
+
+RETRO_FONT_PATH: Path = (
+    Path(__file__).resolve().parents[2] / "assets" / "fonts" / "PressStart2P-Regular.ttf"
 )
 
 
@@ -44,8 +50,20 @@ class UICanvas:
     def _get_font(self, style: str, size: int, bold: bool = True) -> pygame.font.Font:
         cache_key = (style, size, bold)
         if cache_key not in self._font_cache:
-            names = "segoeui,arial,dejavusans" if style == "modern" else "consolas,couriernew,dejavusansmono"
-            self._font_cache[cache_key] = pygame.font.SysFont(names, size, bold=bold)
+            if style == "modern":
+                self._font_cache[cache_key] = pygame.font.SysFont(
+                    "segoeui,arial,dejavusans", size, bold=bold
+                )
+            else:
+                retro_size = max(8, round(size * 0.68))
+                try:
+                    self._font_cache[cache_key] = pygame.font.Font(
+                        str(RETRO_FONT_PATH), retro_size
+                    )
+                except (OSError, pygame.error):
+                    self._font_cache[cache_key] = pygame.font.SysFont(
+                        "consolas,couriernew,dejavusansmono", size, bold=bold
+                    )
         return self._font_cache[cache_key]
 
     def get_canvas_rect(
@@ -109,7 +127,8 @@ class UICanvas:
         color: tuple[int, int, int],
         align: str = "center",
     ) -> None:
-        rendered = self._get_font(style, size).render(text, True, color)
+        antialias = style == "modern"
+        rendered = self._get_font(style, size).render(text, antialias, color)
         text_rect = rendered.get_rect(centery=rect.centery)
         if align == "left":
             text_rect.left = rect.left
