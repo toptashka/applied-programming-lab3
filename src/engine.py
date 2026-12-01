@@ -106,6 +106,35 @@ class GameEngine:
         self._level = 1
         self._state = GameState.MENU
 
+    def load_session(
+        self,
+        board: Board,
+        current_piece: Tetromino,
+        next_piece: Tetromino,
+        score: int,
+        lines_cleared: int,
+        level: int,
+    ) -> None:
+        if not isinstance(board, Board):
+            raise exceptions.InvalidConfigError("board must be a Board instance")
+        if not isinstance(current_piece, Tetromino) or not isinstance(next_piece, Tetromino):
+            raise exceptions.InvalidConfigError("Pieces must be Tetromino instances")
+        for val in (score, lines_cleared, level):
+            if not (isinstance(val, int) and not isinstance(val, bool)):
+                raise exceptions.InvalidConfigError("Session stats must be integers")
+        if score < 0 or lines_cleared < 0 or level < 1:
+            raise exceptions.InvalidConfigError("Invalid session stats values")
+        if not board.can_place(current_piece.get_cells()):
+            raise exceptions.InvalidConfigError("Saved current piece does not fit on the board")
+
+        self._board = board
+        self._current_piece = current_piece
+        self._next_piece = next_piece
+        self._score = score
+        self._lines_cleared = lines_cleared
+        self._level = level
+        self._state = GameState.PAUSED
+
     def _start_session(self) -> None:
         self._score = 0
         self._lines_cleared = 0

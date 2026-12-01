@@ -2,7 +2,7 @@ from enum import Enum
 
 import pygame
 
-from src import exceptions
+from src import exceptions, storage
 from src.config import (
     BASE_CANVAS_HEIGHT,
     BASE_CANVAS_WIDTH,
@@ -20,7 +20,7 @@ from src.ui.menus import CONTROL_ACTIONS, SETTINGS_ITEMS, MenuView
 
 HOLD_INITIAL_DELAY_MS: int = 170
 HOLD_REPEAT_INTERVAL_MS: int = 55
-ERROR_BANNER_DURATION_MS: int = 3500
+ERROR_BANNER_DURATION_MS: int = 4000
 BOARD_SHAKE_DURATION_MS: int = 120
 LINE_CLEAR_FLASH_MS: int = 280
 RESUME_COUNTDOWN_MS: int = 3500
@@ -57,11 +57,16 @@ class TetrisApp:
         self._keybinds: dict[str, str] = dict(DEFAULT_KEYBINDS)
         self._high_score: int = DEFAULT_HIGH_SCORE
 
+        self._error_message: str | None = None
+        self._error_timer_ms: int = 0
+
+        self._engine = GameEngine()
+        self._load_saved_data()
+
         self._screen: pygame.Surface = self._create_window()
         pygame.display.set_caption("TETRIS")
         self._clock = pygame.time.Clock()
 
-        self._engine = GameEngine()
         self._canvas = UICanvas()
         self._game_view = GameView()
         self._menu_view = MenuView()
@@ -85,8 +90,6 @@ class TetrisApp:
         self._shake_amp_y: int = 0
         self._clear_flash_rows: tuple[int, ...] = ()
         self._clear_flash_timer_ms: int = 0
-        self._error_message: str | None = None
-        self._error_timer_ms: int = 0
 
     def run(self) -> None:
         while self._running:
@@ -98,7 +101,50 @@ class TetrisApp:
             except exceptions.TetrisError as exc:
                 self._show_error(str(exc))
 
+        self._save_on_exit()
         pygame.quit()
+
+    def _load_saved_data(self) -> None:
+        try:
+            data = storage.load_game_data()
+            settings = data["settings"]
+            self._theme_key = settings["theme_key"]
+            self._lang = settings["lang"]
+            self._ui_scale_key = settings["ui_scale_key"]
+            self._is_fullscreen = settings["is_fullscreen"]
+            self._keybinds = dict(settings["keybinds"])
+            self._high_score = data["high_score"]
+
+            session = data["session"]
+            if session is not None:
+                self._engine.load_session(
+                    board=session["board"],
+                    current_piece=session["current_piece"],
+                    next_piece=session["next_piece"],
+                    score=session["score"],
+                    lines_cleared=session["lines_cleared"],
+                    level=session["level"],
+                )
+        except exceptions.TetrisError as exc:
+            self._show_error(str(exc))
+
+    def _save_data(self) -> None:
+        settings = {
+            "theme_key": self._theme_key,
+            "lang": self._lang,
+            "ui_scale_key": self._ui_scale_key,
+            "is_fullscreen": self._is_fullscreen,
+            "keybinds": dict(self._keybinds),
+        }
+        storage.save_game_data(settings, self._high_score, self._engine)
+
+    def _save_on_exit(self) -> None:
+        try:
+            if self._engine.state == GameState.PLAYING:
+                self._engine.pause()
+            self._save_data()
+        except exceptions.TetrisError:
+            pass
 
     def _create_window(self) -> pygame.Surface:
         if self._is_fullscreen:
@@ -111,19 +157,23 @@ class TetrisApp:
     def _toggle_fullscreen(self) -> None:
         self._is_fullscreen = not self._is_fullscreen
         self._screen = self._create_window()
+        self._save_data()
 
     def _cycle_ui_scale(self, step: int = 1) -> None:
         keys = list(UI_SCALES.keys())
         self._ui_scale_key = keys[(keys.index(self._ui_scale_key) + step) % len(keys)]
         if not self._is_fullscreen:
             self._screen = self._create_window()
+        self._save_data()
 
     def _cycle_theme(self, step: int = 1) -> None:
         keys = list(THEMES.keys())
         self._theme_key = keys[(keys.index(self._theme_key) + step) % len(keys)]
+        self._save_data()
 
     def _cycle_language(self, step: int = 1) -> None:
         self._lang = LANGUAGES[(LANGUAGES.index(self._lang) + step) % len(LANGUAGES)]
+        self._save_data()
 
     def _show_error(self, message: str) -> None:
         self._error_message = message
@@ -181,6 +231,7 @@ class TetrisApp:
             self._trigger_line_clear_flash()
         if prev_state == GameState.PLAYING and self._engine.state == GameState.GAME_OVER:
             self._menu_index = 0
+            self._save_data()
 
     def _do_hard_drop(self) -> None:
         prev_lines = self._engine.lines_cleared
@@ -194,6 +245,7 @@ class TetrisApp:
             self._trigger_line_clear_flash()
         if prev_state == GameState.PLAYING and self._engine.state == GameState.GAME_OVER:
             self._menu_index = 0
+            self._save_data()
 
     def _open_screen(self, screen: AppScreen, reset_index: bool = True) -> None:
         self._current_screen = screen
@@ -326,11 +378,13 @@ class TetrisApp:
 
         self._keybinds[target_action] = key_const
         self._rebinding_action = None
+        self._save_data()
 
     def _handle_playing_key(self, key: int) -> None:
         if key in (pygame.K_ESCAPE, self._get_key_code("pause")):
             self._engine.pause()
             self._menu_index = 0
+            self._save_data()
             return
 
         if key == self._get_key_code("move_left"):
@@ -424,6 +478,7 @@ class TetrisApp:
                 self._engine.restart()
                 self._fall_timer_ms = 0
                 self._reset_visual_effects()
+                self._save_data()
                 self._open_screen(AppScreen.GAME)
             elif action == "back":
                 self._open_screen(AppScreen.MAIN_MENU)
@@ -446,6 +501,7 @@ class TetrisApp:
             elif action == "reset_defaults":
                 self._keybinds = dict(DEFAULT_KEYBINDS)
                 self._rebinding_action = None
+                self._save_data()
             elif action == "back":
                 self._open_screen(AppScreen.SETTINGS)
             return
@@ -458,6 +514,7 @@ class TetrisApp:
                 self._engine.restart()
                 self._fall_timer_ms = 0
                 self._reset_visual_effects()
+                self._save_data()
             elif action == "settings":
                 self._settings_return_screen = AppScreen.GAME
                 self._open_screen(AppScreen.SETTINGS)
@@ -465,6 +522,7 @@ class TetrisApp:
                 if self._engine.state == GameState.GAME_OVER:
                     self._engine.return_to_menu()
                     self._reset_visual_effects()
+                self._save_data()
                 self._open_screen(AppScreen.MAIN_MENU)
 
     def _update(self, dt: int) -> None:

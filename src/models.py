@@ -99,7 +99,7 @@ class Board:
             raise exceptions.InvalidStateTransitionError("The cell is either occupied or does not fit into the board")
         for r, c in cells:
             self._grid[r][c] = piece.piece_type
-            
+
     def clear_full_lines(self) -> int:
         self._last_cleared_rows = tuple(
             idx for idx, row in enumerate(self._grid) if None not in row
@@ -114,6 +114,30 @@ class Board:
             self._grid = empty_rows + remaining_rows
 
         return cleared_count
+
+    @classmethod
+    def from_grid(cls, grid: list[list[TetrominoType | None]]) -> "Board":
+        if not isinstance(grid, list) or not grid:
+            raise exceptions.InvalidConfigError("Grid must be a non-empty list")
+        height = len(grid)
+        if not isinstance(grid[0], list) or not grid[0]:
+            raise exceptions.InvalidConfigError("Grid rows must be non-empty lists")
+        width = len(grid[0])
+
+        board = cls(width=width, height=height)
+        validated_grid: list[list[TetrominoType | None]] = []
+        for row in grid:
+            if not isinstance(row, list) or len(row) != width:
+                raise exceptions.InvalidConfigError("All grid rows must have the same width")
+            validated_row: list[TetrominoType | None] = []
+            for cell in row:
+                if cell is not None and not isinstance(cell, TetrominoType):
+                    raise exceptions.InvalidConfigError("Grid cell must be TetrominoType or None")
+                validated_row.append(cell)
+            validated_grid.append(validated_row)
+
+        board._grid = validated_grid
+        return board
 
     def _validate_positive_int(self, value: int) -> int:
         if not (isinstance(value, int) and not isinstance(value, bool)):
