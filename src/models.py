@@ -1,5 +1,5 @@
 from src import exceptions
-from src.config import ShapeMatrix, TETROMINO_SHAPES, TetrominoType
+from src.config import ShapeMatrix, TETROMINO_SHAPES, TetrominoType, BOARD_ROWS, BOARD_COLS
 
 
 class Tetromino:
@@ -59,4 +59,57 @@ class Tetromino:
     def _validate_int(self, value: int) -> int:
         if not (isinstance(value, int) and not isinstance(value, bool)):
             raise exceptions.InvalidConfigError("Value must be an integer")
+        return value
+
+
+class Board:
+    def __init__(self, width: int = BOARD_COLS, height: int = BOARD_ROWS) -> None:
+        self._width: int = self._validate_positive_int(width)
+        self._height: int = self._validate_positive_int(height)
+        self._grid: list[list[TetrominoType | None]] = [[None] * self._width for _ in range(self._height)]
+
+    @property
+    def width(self) -> int:
+        return self._width
+
+    @property
+    def height(self) -> int:
+        return self._height
+
+    @property
+    def grid(self) -> tuple[tuple[TetrominoType | None, ...], ...]:
+        return tuple(tuple(row) for row in self._grid)
+
+    def can_place(self, cells: list[tuple[int, int]]) -> bool:
+        for r, c in cells:
+            if not (0 <= r < self._height and 0 <= c < self._width):
+                return False
+            if self._grid[r][c] is not None:
+                return False
+        return True
+
+    def lock_piece(self, piece: Tetromino) -> None:
+        cells = piece.get_cells()
+        if not self.can_place(cells):
+            raise exceptions.InvalidStateTransitionError("The cell is either occupied or does not fit into the board")
+        for r, c in cells:
+            self._grid[r][c] = piece.piece_type
+
+    def clear_full_lines(self) -> int:
+        remaining_rows = [row for row in self._grid if None in row]
+        cleared_count = self._height - len(remaining_rows)
+
+        if cleared_count > 0:
+            empty_rows: list[list[TetrominoType | None]] = [
+                [None] * self._width for _ in range(cleared_count)
+            ]
+            self._grid = empty_rows + remaining_rows
+
+        return cleared_count
+
+    def _validate_positive_int(self, value: int) -> int:
+        if not (isinstance(value, int) and not isinstance(value, bool)):
+            raise exceptions.InvalidConfigError("Value must be an integer")
+        if value <= 0:
+            raise exceptions.InvalidConfigError("The board size must be positive")
         return value
