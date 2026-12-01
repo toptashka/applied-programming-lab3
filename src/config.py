@@ -225,6 +225,7 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
         "theme_electronika": "ELECTRONIKA",
         "theme_amber_crt": "AMBER CRT",
         "theme_modern": "MODERN",
+        "countdown_start": "START!",
     },
     "ru": {
         "play": "ИГРАТЬ",
@@ -272,5 +273,6 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
         "theme_electronika": "ЭЛЕКТРОНИКА",
         "theme_amber_crt": "ЯНТАРЬ",
         "theme_modern": "МОДЕРН",
+        "countdown_start": "СТАРТ!",
     },
 }

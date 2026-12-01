@@ -1,6 +1,6 @@
 import pygame
 
-from src.config import TetrominoType
+from src.config import BASE_CANVAS_HEIGHT, BASE_CANVAS_WIDTH, TetrominoType
 from src.engine import GameEngine
 from src.ui.canvas import UICanvas
 
@@ -80,6 +80,34 @@ class GameView:
                 font_size=18,
             )
         return hitboxes
+
+    def draw_countdown_overlay(
+        self,
+        canvas: UICanvas,
+        theme_key: str,
+        text: str,
+    ) -> None:
+        theme = canvas.get_theme(theme_key)
+        style = str(theme["style"])
+        bg = canvas.color(theme, "bg")
+        ink = canvas.color(theme, "ink")
+
+        if sum(bg) > sum(ink):
+            text_color, shadow_color = bg, ink
+        else:
+            text_color, shadow_color = ink, bg
+
+        overlay = pygame.Surface((BASE_CANVAS_WIDTH - 40, BASE_CANVAS_HEIGHT - 40), pygame.SRCALPHA)
+        overlay.fill((shadow_color[0], shadow_color[1], shadow_color[2], 145))
+        canvas.surface.blit(overlay, (20, 20))
+
+        font_size = 84 if len(text) == 1 else 54
+        center_rect = pygame.Rect(0, (BASE_CANVAS_HEIGHT - 120) // 2, BASE_CANVAS_WIDTH, 120)
+
+        for dx, dy in ((-3, 0), (3, 0), (0, -3), (0, 3), (4, 4)):
+            canvas.draw_text(text, center_rect.move(dx, dy), style, font_size, shadow_color)
+
+        canvas.draw_text(text, center_rect, style, font_size, text_color)
 
     def draw_game_over_overlay(
         self,
