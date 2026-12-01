@@ -17,6 +17,8 @@ from src.ui.game import GameView
 HOLD_INITIAL_DELAY_MS: int = 170
 HOLD_REPEAT_INTERVAL_MS: int = 55
 ERROR_BANNER_DURATION_MS: int = 3500
+BOARD_SHAKE_DURATION_MS: int = 120
+LINE_CLEAR_FLASH_MS: int = 280
 
 
 class TetrisApp:
@@ -45,6 +47,11 @@ class TetrisApp:
             "move_right": 0,
             "soft_drop": 0,
         }
+        self._shake_timer_ms: int = 0
+        self._shake_amp_x: int = 0
+        self._shake_amp_y: int = 0
+        self._clear_flash_rows: tuple[int, ...] = ()
+        self._clear_flash_timer_ms: int = 0
         self._error_message: str | None = None
         self._error_timer_ms: int = 0
 
@@ -88,10 +95,59 @@ class TetrisApp:
         self._error_message = message
         self._error_timer_ms = ERROR_BANNER_DURATION_MS
 
+    def _reset_visual_effects(self) -> None:
+        self._shake_timer_ms = 0
+        self._shake_amp_x = 0
+        self._shake_amp_y = 0
+        self._clear_flash_rows = ()
+        self._clear_flash_timer_ms = 0
+
+    def _trigger_board_shake(self, dx: int, dy: int) -> None:
+        self._shake_timer_ms = BOARD_SHAKE_DURATION_MS
+        self._shake_amp_x = dx
+        self._shake_amp_y = dy
+
+    def _trigger_line_clear_flash(self) -> None:
+        rows = self._engine.board.last_cleared_rows
+        if rows:
+            self._clear_flash_rows = rows
+            self._clear_flash_timer_ms = LINE_CLEAR_FLASH_MS
+
+    def _get_board_offset(self) -> tuple[int, int]:
+        if self._shake_timer_ms <= 0:
+            return (0, 0)
+        progress = self._shake_timer_ms / BOARD_SHAKE_DURATION_MS
+        direction = 1.0 if progress > 0.45 else -0.4
+        return (
+            round(self._shake_amp_x * progress * direction),
+            round(self._shake_amp_y * progress * direction),
+        )
+
     def _get_key_code(self, action: str) -> int | None:
         key_name = self._keybinds.get(action, "")
         code = getattr(pygame, key_name, None)
         return code if isinstance(code, int) else None
+
+    def _do_step_down(self) -> None:
+        prev_lines = self._engine.lines_cleared
+        prev_state = self._engine.state
+        self._engine.step_down()
+        if self._engine.lines_cleared > prev_lines:
+            self._trigger_line_clear_flash()
+        if prev_state == GameState.PLAYING and self._engine.state == GameState.GAME_OVER:
+            self._overlay_index = 0
+
+    def _do_hard_drop(self) -> None:
+        prev_lines = self._engine.lines_cleared
+        prev_state = self._engine.state
+        dropped = self._engine.hard_drop()
+        self._fall_timer_ms = 0
+        if dropped > 0:
+            self._trigger_board_shake(0, 4)
+        if self._engine.lines_cleared > prev_lines:
+            self._trigger_line_clear_flash()
+        if prev_state == GameState.PLAYING and self._engine.state == GameState.GAME_OVER:
+            self._overlay_index = 0
 
     def _handle_events(self) -> None:
         for event in pygame.event.get():
@@ -130,20 +186,22 @@ class TetrisApp:
             return
 
         if key == self._get_key_code("move_left"):
-            self._engine.move_left()
+            if not self._engine.move_left():
+                self._trigger_board_shake(-4, 0)
             self._hold_timers["move_left"] = 0
         elif key == self._get_key_code("move_right"):
-            self._engine.move_right()
+            if not self._engine.move_right():
+                self._trigger_board_shake(4, 0)
             self._hold_timers["move_right"] = 0
         elif key == self._get_key_code("soft_drop"):
-            self._engine.step_down()
+            self._do_step_down()
             self._fall_timer_ms = 0
             self._hold_timers["soft_drop"] = 0
         elif key == self._get_key_code("rotate"):
-            self._engine.rotate(clockwise=True)
+            if not self._engine.rotate(clockwise=True):
+                self._trigger_board_shake(3, 0)
         elif key == self._get_key_code("hard_drop"):
-            self._engine.hard_drop()
-            self._fall_timer_ms = 0
+            self._do_hard_drop()
 
     def _get_overlay_actions(self) -> list[str]:
         if self._engine.state == GameState.PAUSED:
@@ -207,6 +265,7 @@ class TetrisApp:
         elif action in ("restart", "play_again"):
             self._engine.restart()
             self._fall_timer_ms = 0
+            self._reset_visual_effects()
         elif action == "settings":
             self._show_error("Settings screen will be added in Step 4")
         elif action == "main_menu":
@@ -214,12 +273,21 @@ class TetrisApp:
             self._engine.return_to_menu()
             self._engine.start()
             self._fall_timer_ms = 0
+            self._reset_visual_effects()
 
     def _update(self, dt: int) -> None:
         if self._error_timer_ms > 0:
             self._error_timer_ms = max(0, self._error_timer_ms - dt)
             if self._error_timer_ms == 0:
                 self._error_message = None
+
+        if self._shake_timer_ms > 0:
+            self._shake_timer_ms = max(0, self._shake_timer_ms - dt)
+
+        if self._clear_flash_timer_ms > 0:
+            self._clear_flash_timer_ms = max(0, self._clear_flash_timer_ms - dt)
+            if self._clear_flash_timer_ms == 0:
+                self._clear_flash_rows = ()
 
         if self._engine.state != GameState.PLAYING:
             return
@@ -229,17 +297,14 @@ class TetrisApp:
         self._fall_timer_ms += dt
         if self._fall_timer_ms >= self._engine.fall_interval_ms:
             self._fall_timer_ms -= self._engine.fall_interval_ms
-            prev_state = self._engine.state
-            self._engine.step_down()
-            if prev_state == GameState.PLAYING and self._engine.state == GameState.GAME_OVER:
-                self._overlay_index = 0
+            self._do_step_down()
 
     def _update_held_keys(self, dt: int) -> None:
         pressed = pygame.key.get_pressed()
         actions = {
             "move_left": self._engine.move_left,
             "move_right": self._engine.move_right,
-            "soft_drop": self._engine.step_down,
+            "soft_drop": self._do_step_down,
         }
         for action, handler in actions.items():
             key_code = self._get_key_code(action)
@@ -255,12 +320,20 @@ class TetrisApp:
 
     def _render(self) -> None:
         self._hitboxes = {}
+        flash_progress = (
+            self._clear_flash_timer_ms / LINE_CLEAR_FLASH_MS
+            if self._clear_flash_timer_ms > 0
+            else 0.0
+        )
         self._game_view.draw_game(
             self._canvas,
             self._engine,
             self._theme_key,
             self._lang,
             self._keybinds,
+            board_offset=self._get_board_offset(),
+            clear_flash_rows=self._clear_flash_rows,
+            clear_flash_progress=flash_progress,
         )
 
         if self._engine.state == GameState.PAUSED:

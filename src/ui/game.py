@@ -16,9 +16,9 @@ SHORT_KEY_NAMES: dict[str, str] = {
     "K_RIGHT": "RIGHT",
     "K_UP": "UP",
     "K_DOWN": "DOWN",
-    "K_SPACE": "SPC",
+    "K_SPACE": "SPACE",
     "K_ESCAPE": "ESC",
-    "K_RETURN": "ENT",
+    "K_RETURN": "ENTER",
 }
 
 
@@ -39,10 +39,20 @@ class GameView:
         theme_key: str,
         lang: str,
         keybinds: dict[str, str],
+        board_offset: tuple[int, int] = (0, 0),
+        clear_flash_rows: tuple[int, ...] = (),
+        clear_flash_progress: float = 0.0,
     ) -> None:
         theme = canvas.get_theme(theme_key)
         canvas.draw_screen_frame(theme)
-        self._draw_board(canvas, engine, theme)
+        self._draw_board(
+            canvas,
+            engine,
+            theme,
+            board_offset,
+            clear_flash_rows,
+            clear_flash_progress,
+        )
         self._draw_sidebar(canvas, engine, theme, lang, keybinds)
 
     def draw_pause_overlay(
@@ -119,11 +129,18 @@ class GameView:
         canvas: UICanvas,
         engine: GameEngine,
         theme: dict[str, object],
+        board_offset: tuple[int, int],
+        clear_flash_rows: tuple[int, ...],
+        clear_flash_progress: float,
     ) -> None:
+        ox, oy = board_offset
+        bx = BOARD_X + ox
+        by = BOARD_Y + oy
+
         board = engine.board
         board_w = board.width * CELL_SIZE
         board_h = board.height * CELL_SIZE
-        board_rect = pygame.Rect(BOARD_X, BOARD_Y, board_w, board_h)
+        board_rect = pygame.Rect(bx, by, board_w, board_h)
 
         is_modern = theme["style"] == "modern"
         board_bg = canvas.color(theme, "board_bg")
@@ -136,8 +153,8 @@ class GameView:
         grid = board.grid
         for r in range(board.height):
             for c in range(board.width):
-                px = BOARD_X + c * CELL_SIZE + 1
-                py = BOARD_Y + r * CELL_SIZE + 1
+                px = bx + c * CELL_SIZE + 1
+                py = by + r * CELL_SIZE + 1
                 cell = grid[r][c]
                 if cell is not None:
                     canvas.draw_cell(px, py, CELL_SIZE, theme, cell)
@@ -157,9 +174,47 @@ class GameView:
         if piece is not None:
             for r, c in piece.get_cells():
                 if 0 <= r < board.height and 0 <= c < board.width:
-                    px = BOARD_X + c * CELL_SIZE + 1
-                    py = BOARD_Y + r * CELL_SIZE + 1
+                    px = bx + c * CELL_SIZE + 1
+                    py = by + r * CELL_SIZE + 1
                     canvas.draw_cell(px, py, CELL_SIZE, theme, piece.piece_type)
+
+        if clear_flash_rows and clear_flash_progress > 0:
+            self._draw_clear_flash(
+                canvas, bx, by, board_w, theme, clear_flash_rows, clear_flash_progress
+            )
+
+    def _draw_clear_flash(
+        self,
+        canvas: UICanvas,
+        bx: int,
+        by: int,
+        board_w: int,
+        theme: dict[str, object],
+        rows: tuple[int, ...],
+        progress: float,
+    ) -> None:
+        is_modern = theme["style"] == "modern"
+        for r in rows:
+            ry = by + r * CELL_SIZE
+            if is_modern:
+                flash = pygame.Surface((board_w, CELL_SIZE), pygame.SRCALPHA)
+                alpha = max(0, min(220, round(220 * progress)))
+                flash.fill((255, 255, 255, alpha))
+                canvas.surface.blit(flash, (bx, ry))
+                line_alpha = max(0, min(255, round(255 * progress)))
+                center_line = pygame.Surface((board_w, 4), pygame.SRCALPHA)
+                center_line.fill((255, 255, 255, line_alpha))
+                canvas.surface.blit(center_line, (bx, ry + CELL_SIZE // 2 - 2))
+            else:
+                phase = int(progress * 6) % 2
+                band_color = canvas.color(theme, "ink" if phase == 1 else "bg")
+                stripe_color = canvas.color(theme, "bg" if phase == 1 else "ink")
+                pygame.draw.rect(canvas.surface, band_color, pygame.Rect(bx, ry, board_w, CELL_SIZE))
+                pygame.draw.rect(
+                    canvas.surface,
+                    stripe_color,
+                    pygame.Rect(bx + 4, ry + CELL_SIZE // 2 - 2, board_w - 8, 4),
+                )
 
     def _draw_sidebar(
         self,
@@ -218,11 +273,15 @@ class GameView:
         actions = ["move_left", "move_right", "rotate", "soft_drop", "hard_drop", "pause"]
         for idx, action in enumerate(actions):
             row_y = 414 + idx * 30
-            key_text = f"[{format_key_label(keybinds.get(action, ''))}]"
-            canvas.draw_text(key_text, pygame.Rect(PANEL_X, row_y, 72, 24), style, 11, ink, align="left")
+            raw_label = format_key_label(keybinds.get(action, ""))
+            if action == "pause" and raw_label != "ESC" and len(raw_label) <= 2:
+                key_text = f"[{raw_label}/ESC]"
+            else:
+                key_text = f"[{raw_label}]"
+            canvas.draw_text(key_text, pygame.Rect(PANEL_X, row_y, 76, 24), style, 11, ink, align="left")
             canvas.draw_text(
                 canvas.t(lang, action),
-                pygame.Rect(PANEL_X + 70, row_y, PANEL_W - 70, 24),
+                pygame.Rect(PANEL_X + 76, row_y, PANEL_W - 76, 24),
                 style,
                 11,
                 secondary,

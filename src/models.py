@@ -67,6 +67,7 @@ class Board:
         self._width: int = self._validate_positive_int(width)
         self._height: int = self._validate_positive_int(height)
         self._grid: list[list[TetrominoType | None]] = [[None] * self._width for _ in range(self._height)]
+        self._last_cleared_rows: tuple[int, ...] = ()
 
     @property
     def width(self) -> int:
@@ -79,6 +80,10 @@ class Board:
     @property
     def grid(self) -> tuple[tuple[TetrominoType | None, ...], ...]:
         return tuple(tuple(row) for row in self._grid)
+
+    @property
+    def last_cleared_rows(self) -> tuple[int, ...]:
+        return self._last_cleared_rows
 
     def can_place(self, cells: list[tuple[int, int]]) -> bool:
         for r, c in cells:
@@ -94,8 +99,11 @@ class Board:
             raise exceptions.InvalidStateTransitionError("The cell is either occupied or does not fit into the board")
         for r, c in cells:
             self._grid[r][c] = piece.piece_type
-
+            
     def clear_full_lines(self) -> int:
+        self._last_cleared_rows = tuple(
+            idx for idx, row in enumerate(self._grid) if None not in row
+        )
         remaining_rows = [row for row in self._grid if None in row]
         cleared_count = self._height - len(remaining_rows)
 
